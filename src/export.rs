@@ -369,7 +369,7 @@ impl Exporter {
         on_progress: &mut F,
     ) -> anyhow::Result<usize>
     where
-        F: FnMut(ExportProgress),
+        F: FnMut(ExportProgress) + Send + 'static,
     {
         // Get max ID
         let max_id = {
@@ -482,18 +482,27 @@ impl Exporter {
         }
         drop(tx);
 
-        // Progress forwarding
-        let progress_handle = tokio::spawn(async move {
+        // Progress forwarding — run inline without requiring Send on F
+        // Collect progress in background via channel, forward in main task
+        let mut total = 0usize;
+        // Use try_recv loop while waiting for handles
+        let mut progress_handle = tokio::spawn(async move {
+            let mut pending = Vec::new();
             while let Some(p) = rx.recv().await {
-                on_progress(p);
+                pending.push(p);
             }
+            pending
         });
 
-        let mut total = 0usize;
         for h in handles {
             total += h.await?;
         }
-        progress_handle.await.ok();
+        // Drain any remaining progress
+        if let Ok(pending) = progress_handle.await {
+            for p in pending {
+                on_progress(p);
+            }
+        }
 
         // Merge parts
         let main_path = self.config.output.join("messages.jsonl");

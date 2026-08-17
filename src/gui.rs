@@ -117,28 +117,32 @@ impl App {
         let error = Arc::clone(&self.error);
 
         // Run export in background thread with its own runtime
+        let log_clone = Arc::clone(&log);
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
                 .unwrap();
             let exporter = crate::Exporter::new(cfg);
+            let log_inner = Arc::clone(&log_clone);
             let res = rt.block_on(exporter.run(move |p| {
                 *progress.lock().unwrap() = Some(p.clone());
                 *total.lock().unwrap() = p.total;
-                log.lock()
+                log_inner
+                    .lock()
                     .unwrap()
                     .push(format!("{} msgs — id {} — {}", p.total, p.last_id, p.last_date));
             }));
             match res {
                 Ok(r) => {
-                    log.lock()
+                    log_clone
+                        .lock()
                         .unwrap()
                         .push(format!("Done! {} messages in {}", r.total, r.elapsed));
                 }
                 Err(e) => {
                     *error.lock().unwrap() = Some(format!("{e:?}"));
-                    log.lock().unwrap().push(format!("Error: {e:?}"));
+                    log_clone.lock().unwrap().push(format!("Error: {e:?}"));
                 }
             }
         });
