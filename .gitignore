@@ -1,0 +1,7 @@
+/target
+tg-export.session
+tg-export.session-journal
+export/
+*.session
+*.session-journal
+.DS_Store
